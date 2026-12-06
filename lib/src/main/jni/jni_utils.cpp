@@ -47,6 +47,8 @@ void init_methods_cache(JNIEnv *env)
     mpv_MPV_event = env->GetMethodID(mpv_MPV, "event", "(ILis/xyz/mpv/MPVNode;)V"); // event(int, MPVNode)
     mpv_MPV_logMessage_SiS = env->GetMethodID(mpv_MPV, "logMessage", "(Ljava/lang/String;ILjava/lang/String;)V"); // logMessage(String, int, String)
 
+    mpv_MPVStream = FIND_CLASS("is/xyz/mpv/MPVStream");
+
     // for array node creation, tbh, it might be better to use "List" instead but i wanted consitent naming
     mpv_MPVNode = FIND_CLASS("is/xyz/mpv/MPVNode");
 

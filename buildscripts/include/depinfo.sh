@@ -20,7 +20,7 @@ v_ffmpeg=n9.0.2
 v_libxml2=2.15.4
 v_fontconfig=2.18.3
 v_curl=8.23.0
-
+v_mpv=b0841e8c4d156b8403dc1876c4cbd9011eb583f3
 
 ## Dependency tree
 # I would've used a dict but putting arrays in a dict is not a thing
@@ -42,11 +42,10 @@ dep_curl=(mbedtls nghttp2)
 dep_mpv=(ffmpeg libass lua libplacebo curl)
 dep_mpv_android=(mpv)
 
-
 ## for CI workflow
 
 # pinned ffmpeg revision
 v_ci_ffmpeg=n9.0.2
 
 # filename used to uniquely identify a build prefix
-ci_tarball="prefix-n${v_ndk}-l${v_lua}-u${v_unibreak}-h${v_harfbuzz}-fr${v_fribidi}-ft${v_freetype}-x${v_libxml2}-fo${v_fontconfig}-m${v_mbedtls}-c${v_curl}-ff${v_ci_ffmpeg}.tgz"
+ci_tarball="prefix-n${v_ndk}-l${v_lua}-u${v_unibreak}-h${v_harfbuzz}-fr${v_fribidi}-ft${v_freetype}-x${v_libxml2}-fo${v_fontconfig}-m${v_mbedtls}-c${v_curl}-ff${v_ci_ffmpeg}-mpv${v_mpv}.tgz"

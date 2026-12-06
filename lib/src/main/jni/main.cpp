@@ -18,6 +18,7 @@ extern "C" {
 #include "event.h"
 #include "node.h"
 #include "mpv_context.h"
+#include "stream.h"
 
 #define ARRAYLEN(a) (sizeof(a)/sizeof(a[0]))
 
@@ -75,6 +76,12 @@ jni_func(void, nativeCreate, jobject appctx) {
     ctx->java_instance = env->NewGlobalRef(obj);
 
     set_context(env, obj, ctx);
+
+    int stream_result = register_okhttp_stream(env, ctx->mpv);
+    if (stream_result < 0) {
+        delete ctx;
+        die("okhttp registering failed");
+    }
 
     // use terminal log level but request verbose messages
     // this way --msg-level can be used to adjust later

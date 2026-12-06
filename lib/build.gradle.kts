@@ -49,6 +49,7 @@ android {
 }
 
 dependencies {
+    compileOnly("com.github.aniyomiorg:extensions-lib:18-rc1")
     implementation("androidx.appcompat:appcompat:1.7.1")
 }
 

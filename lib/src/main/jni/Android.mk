@@ -76,6 +76,7 @@ LOCAL_CFLAGS    := -Werror
 LOCAL_CPPFLAGS  += -std=c++11
 LOCAL_SRC_FILES := \
 	main.cpp \
+	stream.cpp \
 	render.cpp \
 	log.cpp \
 	jni_utils.cpp \

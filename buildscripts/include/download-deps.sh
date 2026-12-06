@@ -98,6 +98,7 @@ if [ ! -d mpv ]; then
   cd mpv
   git checkout $v_mpv
   git apply ../../patches/0001-command-add-estimated-frame-number-to-MPV_EVENT_TICK.patch
+  git apply ../../patches/0002-add-nested-streams.patch
   cd ..
 fi
 

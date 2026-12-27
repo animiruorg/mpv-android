@@ -2,6 +2,7 @@ buildscript {
     val kotlinVersion by extra("2.4.0")
     repositories {
         mavenCentral()
+        maven { url = uri("https://www.jitpack.io") }
         gradlePluginPortal()
         google()
     }
@@ -18,6 +19,7 @@ plugins {
 allprojects {
     repositories {
         mavenCentral()
+        maven { url = uri("https://www.jitpack.io") }
         gradlePluginPortal()
         google()
     }

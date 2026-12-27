@@ -93,10 +93,12 @@ fi
 
 # mpv
 if [ ! -d mpv ]; then
-  git clone --depth 1 https://github.com/mpv-player/mpv
+  git clone https://github.com/mpv-player/mpv
 
   cd mpv
+  git checkout $v_mpv
   git apply ../../patches/0001-command-add-estimated-frame-number-to-MPV_EVENT_TICK.patch
+  git apply ../../patches/0002-add-nested-streams.patch
   cd ..
 fi
 

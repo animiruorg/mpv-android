@@ -1,0 +1,259 @@
+Index: demux/demux_lavf.c
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/demux/demux_lavf.c b/demux/demux_lavf.c
+--- a/demux/demux_lavf.c	(revision 97f1d50712d2f1256a6a99a5031a91ba9804e65b)
++++ b/demux/demux_lavf.c	(date 1796505871345)
+@@ -53,6 +53,7 @@
+ #include "stream/stream_curl.h"
+
+ #include "demux.h"
++#include "demux/avio_crypto.h"
+ #include "dovi_split.h"
+ #include "stheader.h"
+ #include "options/m_config.h"
+@@ -227,6 +228,12 @@
+     AVIOContext *id;
+     int64_t last_bytes;
+     void *curl_data;
++    void *okhttp_data;
++};
++
++struct okhttp_cookie {
++    struct stream *stream;
++    AVIOContext *transport;
+ };
+
+ struct stream_info {
+@@ -989,6 +996,176 @@
+     return AVERROR(EACCES);
+ }
+
++static int nested_stream_read(void *opaque, uint8_t *buf, int size) {
++    struct stream *stream = opaque;
++    if (!stream)
++        return 0;
++
++    int ret = stream_read(stream, buf, size);
++    return ret ? ret : AVERROR_EOF;
++}
++
++static int64_t nested_stream_seek(void *opaque, int64_t pos, int whence) {
++    struct stream *stream = opaque;
++    if (!stream)
++        return -1;
++
++    if (whence == SEEK_END || whence == AVSEEK_SIZE) {
++        int64_t end = stream_get_size(stream);
++        if (end < 0)
++            return -1;
++        if (whence == SEEK_END)
++            return end;
++        pos += end;
++    } else if (whence == SEEK_CUR) {
++        pos += stream_tell(stream);
++    } else if (whence != SEEK_SET) {
++        return -1;
++    }
++
++    if (pos < 0)
++        return -1;
++
++    int64_t current_pos = stream_tell(stream);
++    if (stream_seek(stream, pos) == 0) {
++        stream_seek(stream, current_pos);
++        return -1;
++    }
++
++    return pos;
++}
++
++static int open_nested_transport(struct demuxer *demuxer, AVIOContext **pb_out,
++                                 void **cookie_out, const char *url, int flags)
++{
++    *pb_out = NULL;
++    *cookie_out = NULL;
++
++    if (flags & AVIO_FLAG_WRITE)
++        return AVERROR(ENOSYS);
++
++    struct stream *s = stream_create(url, STREAM_READ | STREAM_ORIGIN_DIRECT,
++                                     demuxer->cancel, demuxer->global);
++    if (!s)
++        return AVERROR(ENOENT);
++
++    struct okhttp_cookie *c = talloc_zero(NULL, struct okhttp_cookie);
++    c->stream = s;
++
++    void *buffer = av_malloc(64 * 1024);
++    if (!buffer) {
++        free_stream(s);
++        talloc_free(c);
++        return AVERROR(ENOMEM);
++    }
++
++    AVIOContext *pb = avio_alloc_context(buffer, 64 * 1024, 0, s,
++                                         nested_stream_read, NULL,
++                                         s->seekable ? nested_stream_seek : NULL);
++    if (!pb) {
++        av_freep(buffer);
++        free_stream(s);
++        talloc_free(c);
++        return AVERROR(ENOMEM);
++    }
++    pb->seekable = s->seekable ? AVIO_SEEKABLE_NORMAL : 0;
++    *pb_out = pb;
++    *cookie_out = c;
++    return 0;
++}
++
++static void close_nested_transport(AVIOContext *pb, struct okhttp_cookie *c)
++{
++    av_freep(&pb->buffer);
++    avio_context_free(&pb);
++    free_stream(c->stream);
++    talloc_free(c);
++}
++
++void mp_nested_avio_close(AVIOContext *pb, void *cookie)
++{
++    struct okhttp_cookie *c = cookie;
++    if (!c)
++        return;
++
++    AVIOContext *transport = c->transport;
++    if (transport) {
++        mp_avio_crypto_close(&pb);
++    } else {
++        transport = pb;
++    }
++    close_nested_transport(transport, c);
++}
++
++static int open_nested_crypto(struct demuxer *demuxer, AVIOContext **pb_out,
++                       void **cookie_out, const char *inner_url,
++                       int flags, AVDictionary **options)
++{
++    if (flags & AVIO_FLAG_WRITE)
++        return AVERROR(ENOSYS);
++    if (!options || !*options)
++        return AVERROR(ENOSYS);
++
++    AVDictionaryEntry *key_e = av_dict_get(*options, "key", NULL, 0);
++    AVDictionaryEntry *iv_e = av_dict_get(*options, "iv", NULL, 0);
++    if (!key_e || !iv_e)
++        return AVERROR(ENOSYS);
++
++    void *tmp = talloc_new(NULL);
++    AVIOContext *transport = NULL;
++    void *cookie = NULL;
++    AVIOContext *wrapper = NULL;
++
++    bstr key = {0}, iv = {0};
++    bstr_decode_hex(tmp, bstr0(key_e->value), &key);
++    bstr_decode_hex(tmp, bstr0(iv_e->value), &iv);
++
++    int r = open_nested_transport(demuxer, &transport, &cookie, inner_url, flags);
++    if (r < 0)
++        goto done;
++
++    r = mp_avio_crypto_open(&wrapper, transport, key, iv);
++    if (r < 0) {
++        MP_ERR(demuxer, "Failed to set up crypto stream: %s\n", av_err2str(r));
++        close_nested_transport(transport, cookie);
++        goto done;
++    }
++
++    // Consume from the dict so demuxer-side mp_avdict_print_unset stays quiet.
++    av_dict_set(options, "key", NULL, 0);
++    av_dict_set(options, "iv", NULL, 0);
++
++    ((struct okhttp_cookie *)cookie)->transport = transport;
++    *pb_out = wrapper;
++    *cookie_out = cookie;
++
++    done:
++    talloc_free(tmp);
++    return r;
++}
++
++int mp_okhttp_avio_open(struct demuxer *demuxer, AVIOContext **pb_out,
++                        void **cookie_out, const char *url, int flags,
++                        AVDictionary **options)
++{
++    *pb_out = NULL;
++    *cookie_out = NULL;
++
++    if (flags & AVIO_FLAG_WRITE)
++        return AVERROR(ENOSYS);
++
++    bstr rest = bstr0(url);
++    bool crypto = bstr_eatstart0(&rest, "crypto+") || bstr_eatstart0(&rest, "crypto:");
++    if (!bstr_startswith0(rest, "okhttp:"))
++        return AVERROR(ENOSYS);
++
++    if (crypto) {
++        return open_nested_crypto(demuxer, pb_out, cookie_out, rest.start, flags, options);
++    }
++
++    return open_nested_transport(demuxer, pb_out, cookie_out, url, flags);
++}
++
+ static int nested_io_open(struct AVFormatContext *s, AVIOContext **pb,
+                           const char *url, int flags, AVDictionary **options)
+ {
+@@ -1016,11 +1193,16 @@
+     // Try the libcurl-based backend first, so nested connections use the same
+     // stack. Only ENOSYS (the URL not supported) falls back to Lavf IO.
+     void *curl_data = NULL;
++    void *okhttp_data = NULL;
+     int r = AVERROR(ENOSYS);
++    r = mp_okhttp_avio_open(demuxer, pb, &okhttp_data, url, flags, options);
++    mp_assert(r != 0 || okhttp_data != NULL);
+ #if HAVE_LIBCURL
+-    r = mp_curl_avio_open(demuxer, pb, &curl_data, url, flags, options,
+-                          s->protocol_whitelist, s->protocol_blacklist);
+-    mp_assert(r != 0 || curl_data != NULL);
++    if (r == AVERROR(ENOSYS)) {
++        r = mp_curl_avio_open(demuxer, pb, &curl_data, url, flags, options,
++                              s->protocol_whitelist, s->protocol_blacklist);
++        mp_assert(r != 0 || curl_data != NULL);
++    }
+ #endif
+     if (r == AVERROR(ENOSYS))
+         r = priv->default_io_open(s, pb, url, flags, options);
+@@ -1031,6 +1213,7 @@
+         struct nested_stream nest = {
+             .id = *pb,
+             .curl_data = curl_data,
++            .okhttp_data = okhttp_data,
+         };
+         MP_TARRAY_APPEND(priv, priv->nested, priv->num_nested, nest);
+     }
+@@ -1044,14 +1227,24 @@
+     lavf_priv_t *priv = demuxer->priv;
+
+     MP_UNUSED void *curl_data = NULL;
++    MP_UNUSED void *okhttp_data = NULL;
+     for (int n = 0; n < priv->num_nested; n++) {
+         if (priv->nested[n].id == pb) {
+             curl_data = priv->nested[n].curl_data;
++            okhttp_data = priv->nested[n].okhttp_data;
+             MP_TARRAY_REMOVE_AT(priv->nested, priv->num_nested, n);
+             break;
+         }
+     }
+
++    if (okhttp_data) {
++        mp_nested_avio_close(pb, okhttp_data);
++#if HAVE_LIBCURL
++        if (!curl_data)
++#endif
++            return 0;
++    }
++
+ #if HAVE_LIBCURL
+     if (curl_data) {
+         mp_curl_avio_close(pb, curl_data);

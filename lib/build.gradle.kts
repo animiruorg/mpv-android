@@ -10,7 +10,7 @@ plugins {
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" to 4)
 val universalBase = 8000
 
-version = "0.1.16"
+version = "0.1.17"
 group = "io.github.animiruorg"
 
 android {
@@ -49,6 +49,7 @@ android {
 }
 
 dependencies {
+    compileOnly("com.github.animiruorg:extensions-lib:18-rc1")
     implementation("androidx.appcompat:appcompat:1.7.1")
 }
 

@@ -18,7 +18,7 @@ cd $build
 
 ../configure \
 	--host=$ndk_triple --enable-lib-only \
-	--disable-shared --enable-static
+	--disable-shared --enable-static --with-pic
 
 make -j$cores
 make DESTDIR="$prefix_dir" install

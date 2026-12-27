@@ -1,6 +1,8 @@
 buildscript {
     val kotlinVersion by extra("2.4.0")
     repositories {
+        // Google's Maven Central mirror, as Maven Central rate-limits shared CI runners
+        if (System.getenv("CI") == "true") maven(url = "https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         maven { url = uri("https://www.jitpack.io") }
         gradlePluginPortal()
@@ -18,6 +20,8 @@ plugins {
 
 allprojects {
     repositories {
+        // Google's Maven Central mirror, as Maven Central rate-limits shared CI runners
+        if (System.getenv("CI") == "true") maven(url = "https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         maven { url = uri("https://www.jitpack.io") }
         gradlePluginPortal()
